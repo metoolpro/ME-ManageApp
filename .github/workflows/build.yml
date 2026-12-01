@@ -20,20 +20,38 @@ jobs:
             fi
           done
 
-      - name: Install dependencies (Theos & ldid)
+      - name: Clone ChOma submodule
         run: |
-          brew install ldid dpkg gnu-tar xz
+          rm -rf ChOma
+          git clone --recursive https://github.com/opa334/ChOma.git ChOma
+
+      - name: Install dependencies (Theos, SDKs, OpenSSL, libarchive)
+        run: |
+          brew install ldid dpkg gnu-tar xz pkg-config openssl@3 libarchive
           git clone --recursive https://github.com/theos/theos.git ~/theos
-          curl -LO https://github.com/theos/sdks/archive/master.zip
-          unzip -q master.zip -d /tmp/sdks
+          curl -sSL -o /tmp/sdks.zip https://github.com/theos/sdks/archive/master.zip
+          unzip -q /tmp/sdks.zip -d /tmp/sdks
           mkdir -p ~/theos/sdks
-          cp -r /tmp/sdks/sdks-master/*.sdk ~/theos/sdks/
+          mv /tmp/sdks/sdks-master/iPhoneOS*.sdk ~/theos/sdks/
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+          echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig" >> $GITHUB_ENV
 
       - name: Build ME ManageApp (TrollStore.tar & PersistenceHelper_Embedded)
         run: |
           export THEOS=$HOME/theos
-          make pre_build make_fastPathSign make_roothelper make_trollstore make_trollhelper_embedded assemble_trollstore
+          export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig"
+          rm -rf ./_build && mkdir -p ./_build
+          make -C ./Exploits/fastPathSign
+          make -C ./RootHelper DEBUG=0
+          make -C ./TrollStore FINALPACKAGE=1
+          make clean -C ./TrollHelper
+          make -C ./TrollHelper FINALPACKAGE=1 EMBEDDED_ROOT_HELPER=1
+          cp ./TrollHelper/.theos/obj/TrollStorePersistenceHelper.app/TrollStorePersistenceHelper ./_build/PersistenceHelper_Embedded
+          make clean -C ./TrollHelper
+          make -C ./TrollHelper FINALPACKAGE=1
+          cp ./RootHelper/.theos/obj/trollstorehelper ./TrollStore/.theos/obj/TrollStore.app/trollstorehelper
+          cp ./TrollHelper/.theos/obj/TrollStorePersistenceHelper.app/TrollStorePersistenceHelper ./TrollStore/.theos/obj/TrollStore.app/PersistenceHelper
+          COPYFILE_DISABLE=1 tar -czvf ./_build/TrollStore.tar -C ./TrollStore/.theos/obj TrollStore.app
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
