@@ -1,0 +1,44 @@
+name: Build ME ManageApp
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Merge Upload Batches (if present)
+        run: |
+          for d in Batch_*; do
+            if [ -d "$d" ]; then
+              cp -rn "$d"/* . || cp -r "$d"/* .
+            fi
+          done
+
+      - name: Install dependencies (Theos & ldid)
+        run: |
+          brew install ldid dpkg gnu-tar xz
+          git clone --recursive https://github.com/theos/theos.git ~/theos
+          curl -LO https://github.com/theos/sdks/archive/master.zip
+          unzip -q master.zip -d /tmp/sdks
+          mkdir -p ~/theos/sdks
+          cp -r /tmp/sdks/sdks-master/*.sdk ~/theos/sdks/
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build ME ManageApp (TrollStore.tar & PersistenceHelper_Embedded)
+        run: |
+          export THEOS=$HOME/theos
+          make pre_build make_fastPathSign make_roothelper make_trollstore make_trollhelper_embedded assemble_trollstore
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ME-ManageApp-Build
+          path: |
+            _build/TrollStore.tar
+            _build/PersistenceHelper_Embedded
